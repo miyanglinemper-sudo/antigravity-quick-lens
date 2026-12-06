@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db
+node_modules/
+*.log
+*.tmp
+*.bak
+quick_lens.json
+quick_lens_cache.json
+.env
+.env.local

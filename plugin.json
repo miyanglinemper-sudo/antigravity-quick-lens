@@ -1,0 +1,21 @@
+{
+  "name": "antigravity-quick-lens",
+  "displayName": "Antigravity Quick Lens",
+  "description": "One-click selection concept explainer, developer-grade floating tech translator (multi-API pluggable), and sidebar resize scroll-anchor stabilizer for Antigravity.",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "miyanglinemper-sudo",
+    "url": "https://github.com/miyanglinemper-sudo"
+  },
+  "homepage": "https://github.com/miyanglinemper-sudo/antigravity-quick-lens",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/miyanglinemper-sudo/antigravity-quick-lens"
+  },
+  "suggestedPrompts": [
+    "Help me install and configure Antigravity Quick Lens",
+    "Switch Quick Lens translation API provider to Gemini or Ollama",
+    "Write a custom API adapter for Quick Lens"
+  ]
+}

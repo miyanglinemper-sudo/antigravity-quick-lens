@@ -1,0 +1,16 @@
+{
+  "explainStyle": "concise",
+  "translate": {
+    "enabled": true,
+    "provider": "deepseek",
+    "protocol": "openai-compatible",
+    "baseUrl": "https://api.deepseek.com/chat/completions",
+    "model": "deepseek-chat",
+    "apiKey": "YOUR_API_KEY_HERE",
+    "timeoutMs": 10000,
+    "jsonMode": true,
+    "headers": {},
+    "extraBody": {},
+    "customAdapterPath": ""
+  }
+}
