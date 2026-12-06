@@ -100,8 +100,10 @@ const PROVIDER_PRESETS = {
 };
 
 const SYSTEM_PROMPT =
-  '你是资深程序员技术词典。将选中的英文技术词/代码变量/短语精准意译为地道中文，严禁生硬机翻。' +
-  '只输出严格JSON：{"term_zh":"精准中文技术译名(简短)","kind":"代码变量|技术术语|英文短语",' +
+  '你是资深程序员技术词典。将选中的英文技术词/缩写/代码变量/短语精准意译为地道中文，严禁生硬机翻。' +
+  '只输出严格JSON：{"term_zh":"精准中文技术译名(简短)",' +
+  '"full_name":"若为英文缩写或简写则给出完整英文全称(如 Virtual Private Server)，否则空字符串",' +
+  '"kind":"代码变量|英文缩写|技术术语|英文短语",' +
   '"parts":"仅复合变量/下划线/驼峰时给出拆词如 a(义)·b(义)，否则空字符串",' +
   '"context_note":"结合语境的1句白话说明(<=28字)"}';
 
@@ -248,6 +250,7 @@ function parseJsonResult(rawText, fallbackTerm, tokens) {
   const obj = JSON.parse(jsonMatch ? jsonMatch[0] : content);
   return {
     term_zh: typeof obj.term_zh === 'string' && obj.term_zh.trim() ? obj.term_zh.trim() : fallbackTerm,
+    full_name: typeof obj.full_name === 'string' ? obj.full_name.trim() : '',
     kind: typeof obj.kind === 'string' && obj.kind.trim() ? obj.kind.trim() : (tokens.length >= 2 ? '代码变量' : '技术术语'),
     parts: typeof obj.parts === 'string' ? obj.parts.trim() : '',
     context_note: typeof obj.context_note === 'string' ? obj.context_note.trim() : '',
@@ -461,9 +464,11 @@ async function translateTerm(payload = {}, overrideTranslateCfg = null) {
   const cache = loadCache();
   if (!forceRefresh && !overrideTranslateCfg && cache.has(cacheKey)) {
     const hit = cache.get(cacheKey);
-    cache.delete(cacheKey);
-    cache.set(cacheKey, hit);
-    return { ok: true, cached: true, tokens, data: hit };
+    if (hit && Object.prototype.hasOwnProperty.call(hit, 'full_name')) {
+      cache.delete(cacheKey);
+      cache.set(cacheKey, hit);
+      return { ok: true, cached: true, tokens, data: hit };
+    }
   }
 
   const cfg = readConfig();
@@ -500,6 +505,7 @@ async function translateTerm(payload = {}, overrideTranslateCfg = null) {
       }
       const normalized = {
         term_zh: out.term_zh.trim(),
+        full_name: typeof out.full_name === 'string' ? out.full_name.trim() : '',
         kind: typeof out.kind === 'string' && out.kind.trim() ? out.kind.trim() : (tokens.length >= 2 ? '代码变量' : '技术术语'),
         parts: typeof out.parts === 'string' ? out.parts.trim() : '',
         context_note: typeof out.context_note === 'string' ? out.context_note.trim() : '',

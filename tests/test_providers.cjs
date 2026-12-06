@@ -37,14 +37,15 @@ assert.strictEqual(claudeReq.headers['x-api-key'], 'test-claude-key');
 assert.strictEqual(claudeReq.headers['anthropic-version'], '2023-06-01');
 
 // 3. Response extraction & JSON normalization
-const sampleJson = '{"term_zh":"客户端注水","kind":"技术术语","parts":"","context_note":"为服务端HTML绑定交互事件"}';
+const sampleJson = '{"term_zh":"虚拟专用服务器","full_name":"Virtual Private Server","kind":"英文缩写","parts":"","context_note":"可远程租用的虚拟化主机"}';
 assert.strictEqual(providers.extractProviderContent('openai-compatible', { choices: [{ message: { content: sampleJson } }] }), sampleJson);
 assert.strictEqual(providers.extractProviderContent('gemini', { candidates: [{ content: { parts: [{ text: sampleJson }] } }] }), sampleJson);
 assert.strictEqual(providers.extractProviderContent('anthropic', { content: [{ type: 'text', text: sampleJson }] }), sampleJson);
 
-const parsed = providers.parseJsonResult('```json\n' + sampleJson + '\n```', 'hydration', []);
-assert.strictEqual(parsed.term_zh, '客户端注水');
-assert.strictEqual(parsed.kind, '技术术语');
+const parsed = providers.parseJsonResult('```json\n' + sampleJson + '\n```', 'VPS', []);
+assert.strictEqual(parsed.term_zh, '虚拟专用服务器');
+assert.strictEqual(parsed.full_name, 'Virtual Private Server');
+assert.strictEqual(parsed.kind, '英文缩写');
 
 // 4. Zero-space selection button regex tests
 const BTW_BTN_RE = /^(?:通过\s*\/\s*btw\s*提问|Ask(?:\s+|\s*\/\s*)btw|针对所选内容发起侧边提问|Side\s*Question(?:\s*Selection)?|侧边提问|在侧栏提问)(?:\s*(?:Ctrl|Cmd|Alt|Shift|Meta|Option|⌘|⌥|⌃|⇧)[+\w\s]*)?$/i;

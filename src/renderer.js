@@ -266,6 +266,35 @@
         border-color: rgba(125, 211, 252, 0.4);
         color: #bae6fd;
       }
+      .agy-ql-badge.kind-abbr {
+        background: rgba(245, 158, 11, 0.2);
+        border-color: rgba(251, 191, 36, 0.45);
+        color: #fde68a;
+      }
+      .agy-ql-fullname {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        font-size: 11.5px;
+        line-height: 1.4;
+        padding: 4px 8px;
+        border-radius: 8px;
+        background: rgba(30, 41, 88, 0.52);
+        border: 1px solid rgba(125, 211, 252, 0.24);
+        color: #e0f2fe;
+        word-break: break-word;
+      }
+      .agy-ql-fullname-tag {
+        font-size: 10px;
+        color: #7dd3fc;
+        flex-shrink: 0;
+        letter-spacing: 0.02em;
+      }
+      .agy-ql-fullname-text {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-weight: 500;
+        color: #f0f9ff;
+      }
       .agy-ql-hdr-actions {
         display: flex;
         align-items: center;
@@ -1354,7 +1383,9 @@
       const kindText = isLoading
         ? (localTokens.length >= 2 ? '代码变量' : '解析中')
         : (data?.kind || (localTokens.length >= 2 ? '代码变量' : '技术术语'));
-      const badgeCls = kindText === '代码变量' ? 'agy-ql-badge' : 'agy-ql-badge kind-term';
+      const badgeCls = kindText === '代码变量'
+        ? 'agy-ql-badge'
+        : (kindText === '英文缩写' ? 'agy-ql-badge kind-abbr' : 'agy-ql-badge kind-term');
 
       let bodyHtml = '';
       if (isLoading) {
@@ -1363,8 +1394,12 @@
       } else if (isError) {
         bodyHtml = `<div class="agy-ql-error">${escapeHtml(payload.error || '翻译失败')}</div>`;
       } else if (data) {
+        const fullNameHtml = data.full_name && data.full_name.toLowerCase() !== term.toLowerCase()
+          ? `<div class="agy-ql-fullname"><span class="agy-ql-fullname-tag">全称</span><span class="agy-ql-fullname-text">${escapeHtml(data.full_name)}</span></div>`
+          : '';
         bodyHtml = `
           <div class="agy-ql-zh">${escapeHtml(data.term_zh)}</div>
+          ${fullNameHtml}
           ${data.parts ? `<div class="agy-ql-parts">${escapeHtml(data.parts)}</div>` : ''}
           ${data.context_note ? `<div class="agy-ql-note">${escapeHtml(data.context_note)}</div>` : ''}
         `;
