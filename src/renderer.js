@@ -1187,6 +1187,8 @@
       const savedRange = transState.range;
       const savedTerm = transState.term;
       const savedBtwBtn = transState.btwBtn;
+      const savedQuoteBtn = transState.quoteBtn;
+      const inSidePanel = !!transState.inSidePanel;
       closeTranslatePopover(true);
       try {
         if (savedRange?.startContainer?.isConnected) {
@@ -1199,6 +1201,18 @@
       } catch (_) {}
       if (savedBtwBtn && savedBtwBtn.isConnected) {
         triggerExplainViaBtwButton(savedBtwBtn, currentStyle, false);
+        return;
+      }
+      if (inSidePanel) {
+        preContextMainEditors = collectMainChatEditors();
+        startExplainAutoSubmitJob(currentStyle, savedTerm, false, '');
+        if (savedQuoteBtn && savedQuoteBtn.isConnected) {
+          try { savedQuoteBtn.click(); } catch (_) {}
+        } else {
+          setTimeout(() => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', code: 'KeyL', ctrlKey: true, bubbles: true, cancelable: true }));
+          }, 20);
+        }
         return;
       }
       preContextMainEditors = collectMainChatEditors();
@@ -1424,7 +1438,7 @@
             <button type="button" class="agy-ql-act" data-ql-act="copy" ${!data ? 'disabled' : ''}>复制</button>
             <button type="button" class="agy-ql-act" data-ql-act="refresh" title="结合当前语境重新翻译">↻ 重译</button>
           </div>
-          <button type="button" class="agy-ql-act primary" data-ql-act="explain">✦ 转侧栏解释</button>
+          <button type="button" class="agy-ql-act primary" data-ql-act="explain">${transState.inSidePanel ? '✦ 侧栏继续解释' : '✦ 转侧栏解释'}</button>
         </div>
       `;
 
@@ -1468,21 +1482,26 @@
       }
     }
 
-    function openTranslateFromSelection(anchorBtn, btwBtn) {
+    function openTranslateFromSelection(anchorBtn, btwBtn, quoteBtn = null) {
       closeStylePopover();
       transViewMode = 'translate';
       let selText = '';
       let range = null;
       let anchorRect = null;
+      let inSidePanel = false;
       try {
         const sel = window.getSelection();
         if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
           selText = (sel.toString() || '').trim();
           range = sel.getRangeAt(0).cloneRange();
+          const common = range.commonAncestorContainer;
+          const el = common && common.nodeType === 1 ? common : common?.parentElement;
+          if (el && isInsideRightSidePanel(el)) inSidePanel = true;
           const rr = range.getBoundingClientRect();
           if (rr && (rr.width > 0 || rr.height > 0)) anchorRect = rr;
         }
       } catch (_) {}
+      if (!btwBtn && quoteBtn) inSidePanel = true;
       if (!selText) selText = lastSelectionText;
       if (!selText) return;
       if (!anchorRect && anchorBtn?.isConnected) anchorRect = anchorBtn.getBoundingClientRect();
@@ -1493,6 +1512,8 @@
         context: extractSelectionContext(range),
         range,
         btwBtn: btwBtn || null,
+        quoteBtn: quoteBtn || null,
+        inSidePanel,
         result: null,
       };
       const pop = ensureTranslatePopover();
@@ -1620,10 +1641,78 @@
       anchor.insertAdjacentElement('afterend', group);
     }
 
+    function isStandaloneQuoteToolbarBtn(btn) {
+      if (!btn || btn.nodeType !== 1) return false;
+      if (btn.hasAttribute('data-agy-ql-ui') || btn.closest('[data-agy-ql-ui]')) return false;
+      if (btn.closest('.bg-sidebar, .settings-modal-container, [data-testid="chat-input-container"], #antigravity\\.agentSidePanelInputBox')) return false;
+
+      const txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || txt.length > 36 || !QUOTE_BTN_RE.test(txt) || !isVisibleElement(btn)) return false;
+
+      const sel = window.getSelection();
+      if (!(sel && !sel.isCollapsed && (sel.toString() || '').trim())) return false;
+
+      let inFloating = false;
+      let cur = btn;
+      for (let d = 0; cur && cur !== document.body && d < 8; d++, cur = cur.parentElement) {
+        const pos = getComputedStyle(cur).position;
+        if (pos === 'fixed' || pos === 'absolute') {
+          inFloating = true;
+          break;
+        }
+      }
+      if (!inFloating) return false;
+
+      const scope = btn.parentElement?.parentElement && btn.parentElement.parentElement !== document.body
+        ? btn.parentElement.parentElement
+        : btn.parentElement;
+      if (scope) {
+        if (scope.querySelector('[data-agy-ql-ui="true"]')) return false;
+        const nodes = scope.querySelectorAll('button, [role="button"], [role="menuitem"]');
+        for (const nb of nodes) {
+          if (nb !== btn && BTW_BTN_RE.test((nb.textContent || '').replace(/\s+/g, ' ').trim())) return false;
+        }
+      }
+      return true;
+    }
+
+    function injectStandaloneTranslateNextTo(quoteBtn) {
+      let anchor = quoteBtn;
+      let container = quoteBtn.parentElement;
+      if (!container) return;
+      if (container.children.length === 1 && container.parentElement && container.parentElement !== document.body) {
+        const grand = container.parentElement;
+        if (grand.querySelectorAll('button, [role="button"], [role="menuitem"]').length <= 6) {
+          anchor = container;
+          container = grand;
+        }
+      }
+      if (container.querySelector('[data-agy-ql-ui="true"]')) return;
+
+      const keepSelection = (e) => { e.preventDefault(); e.stopPropagation(); };
+      const transBtn = document.createElement('button');
+      transBtn.type = 'button';
+      transBtn.className = 'agy-ql-trans-btn' + (isTranslatableEnglish(lastSelectionText) ? '' : ' agy-ql-hidden');
+      transBtn.setAttribute('data-agy-ql-ui', 'true');
+      transBtn.title = '极速翻译（技术意译·读懂代码变量）';
+      transBtn.textContent = '译';
+      transBtn.addEventListener('mousedown', keepSelection);
+      transBtn.addEventListener('pointerdown', keepSelection);
+      transBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openTranslateFromSelection(transBtn, null, quoteBtn);
+      });
+      anchor.insertAdjacentElement('afterend', transBtn);
+    }
+
     function scanSelectionToolbar() {
       const buttons = document.querySelectorAll('button, [role="button"], [role="menuitem"]');
       for (let i = buttons.length - 1; i >= 0; i--) {
         if (isSelectionToolbarBtn(buttons[i])) injectButtonsNextTo(buttons[i]);
+      }
+      for (let i = buttons.length - 1; i >= 0; i--) {
+        if (isStandaloneQuoteToolbarBtn(buttons[i])) injectStandaloneTranslateNextTo(buttons[i]);
       }
       const showTrans = isTranslatableEnglish(lastSelectionText);
       document.querySelectorAll('.agy-ql-trans-btn[data-agy-ql-ui="true"]').forEach((b) => {
