@@ -273,7 +273,7 @@
       }
       .agy-ql-fullname {
         display: flex;
-        align-items: baseline;
+        align-items: center;
         gap: 6px;
         font-size: 11.5px;
         line-height: 1.4;
@@ -294,6 +294,86 @@
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-weight: 500;
         color: #f0f9ff;
+        flex: 1;
+        min-width: 0;
+      }
+      .agy-ql-speak-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: rgba(56, 189, 248, 0.12);
+        color: #7dd3fc;
+        cursor: pointer;
+        flex-shrink: 0;
+        padding: 0;
+        transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+      }
+      .agy-ql-speak-btn:hover {
+        background: rgba(56, 189, 248, 0.28);
+        border-color: rgba(125, 211, 252, 0.45);
+        color: #ffffff;
+      }
+      .agy-ql-speak-btn.speaking {
+        background: rgba(56, 189, 248, 0.36);
+        border-color: rgba(125, 211, 252, 0.72);
+        color: #ffffff;
+      }
+      .agy-ql-speak-btn.mini {
+        width: 20px;
+        height: 20px;
+      }
+      .agy-ql-phonetic-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: -2px;
+      }
+      .agy-ql-phonetic-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 7px 2px 5px;
+        border-radius: 999px;
+        border: 1px solid rgba(125, 211, 252, 0.24);
+        background: rgba(14, 165, 233, 0.1);
+        color: #bae6fd;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+      .agy-ql-phonetic-pill:hover,
+      .agy-ql-phonetic-pill.speaking {
+        background: rgba(56, 189, 248, 0.26);
+        border-color: rgba(125, 211, 252, 0.6);
+        color: #ffffff;
+      }
+      .agy-ql-accent-toggle {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 999px;
+        padding: 1px;
+        background: rgba(15, 23, 52, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        flex-shrink: 0;
+      }
+      .agy-ql-accent-opt {
+        border: none;
+        background: transparent;
+        color: #94a3b8;
+        font-size: 10.5px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .agy-ql-accent-opt.active {
+        background: rgba(56, 189, 248, 0.28);
+        color: #e0f2fe;
+        font-weight: 600;
       }
       .agy-ql-hdr-actions {
         display: flex;
@@ -1384,6 +1464,114 @@
       });
     }
 
+    // --- Dual-Engine English Pronunciation (Dictionary Audio + Web Speech Fallback) ---
+    const ACCENT_STORAGE_KEY = 'agy_quick_lens_accent';
+    let currentAccent = 'us';
+    try {
+      const savedAcc = localStorage.getItem(ACCENT_STORAGE_KEY);
+      if (savedAcc === 'us' || savedAcc === 'uk') currentAccent = savedAcc;
+    } catch (_) {}
+
+    const WORD_ACRONYMS = new Set([
+      'JSON', 'CORS', 'AJAX', 'CUDA', 'YAML', 'TOML', 'SASS', 'WASM',
+      'REST', 'BLOB', 'FIFO', 'LIFO', 'UNIX', 'LINUX', 'REGEX', 'PING',
+      'GZIP', 'SQL', 'NOSQL', 'SCALA', 'REDIS', 'NGINX', 'DOCKER', 'REACT'
+    ]);
+    const SPEAKER_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+    let activeAudio = null;
+    let speakSeq = 0;
+
+    function prepareSpeakableText(rawText, isFullName = false) {
+      const s = String(rawText || '').trim();
+      if (!s) return '';
+      if (isFullName) return s;
+      const tokens = splitLocalIdentifier(s);
+      if (tokens.length >= 2) return tokens.join(' ');
+      if (/^[A-Z]{2,5}$/.test(s) && !WORD_ACRONYMS.has(s)) return s.split('').join(' ');
+      return s;
+    }
+
+    function stopPronunciation() {
+      speakSeq++;
+      if (activeAudio) {
+        try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (_) {}
+        activeAudio = null;
+      }
+      try { window.speechSynthesis?.cancel(); } catch (_) {}
+      document.querySelectorAll('#agy-ql-translate-popover .speaking').forEach((el) => el.classList.remove('speaking'));
+    }
+
+    function speakViaWebSpeech(text, accent, btnEl, seq) {
+      try {
+        if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+          btnEl?.classList.remove('speaking');
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        const lang = accent === 'uk' ? 'en-GB' : 'en-US';
+        utter.lang = lang;
+        utter.rate = text.includes(' ') ? 0.92 : 0.96;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const pick = voices.find((v) => v.lang && v.lang.toLowerCase() === lang.toLowerCase() && /aria|jenny|guy|sonia|google|natural/i.test(v.name || ''))
+          || voices.find((v) => v.lang && v.lang.toLowerCase() === lang.toLowerCase())
+          || voices.find((v) => v.lang && /^en/i.test(v.lang));
+        if (pick) utter.voice = pick;
+        const done = () => { if (seq === speakSeq) btnEl?.classList.remove('speaking'); };
+        utter.onend = done;
+        utter.onerror = done;
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        btnEl?.classList.remove('speaking');
+      }
+    }
+
+    async function speakTerm(rawText, options = {}) {
+      const speakText = prepareSpeakableText(rawText, !!options.isFullName);
+      if (!speakText) return;
+      const accent = options.accent === 'uk' ? 'uk' : (options.accent === 'us' ? 'us' : currentAccent);
+      const btnEl = options.btnEl || null;
+
+      stopPronunciation();
+      const seq = speakSeq;
+      btnEl?.classList.add('speaking');
+
+      try {
+        const api = bridge();
+        if (api && typeof api.pronounce === 'function') {
+          const res = await api.pronounce({ text: speakText, accent });
+          if (seq !== speakSeq) return;
+          if (res && res.ok && res.dataUrl) {
+            const audio = new Audio(res.dataUrl);
+            activeAudio = audio;
+            const cleanup = () => {
+              if (activeAudio === audio) activeAudio = null;
+              if (seq === speakSeq) btnEl?.classList.remove('speaking');
+            };
+            audio.onended = cleanup;
+            audio.onerror = () => {
+              cleanup();
+              if (seq === speakSeq) {
+                btnEl?.classList.add('speaking');
+                speakViaWebSpeech(speakText, accent, btnEl, seq);
+              }
+            };
+            try {
+              await audio.play();
+              return;
+            } catch (_) {
+              cleanup();
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (seq === speakSeq) {
+        btnEl?.classList.add('speaking');
+        speakViaWebSpeech(speakText, accent, btnEl, seq);
+      }
+    }
+
     function renderTranslateView(mode, payload = {}) {
       if (transViewMode === 'settings') return;
       const pop = ensureTranslatePopover();
@@ -1408,11 +1596,25 @@
       } else if (isError) {
         bodyHtml = `<div class="agy-ql-error">${escapeHtml(payload.error || '翻译失败')}</div>`;
       } else if (data) {
+        const phoneticText = (data.phonetic || '').trim();
+        const phoneticRowHtml = `
+          <div class="agy-ql-phonetic-row">
+            <button type="button" class="agy-ql-phonetic-pill" data-ql-act="speak-term" title="点击听发音">
+              ${SPEAKER_SVG}
+              <span>${escapeHtml(phoneticText || '点击跟读')}</span>
+            </button>
+            <span class="agy-ql-accent-toggle" title="切换美音 / 英音">
+              <button type="button" class="agy-ql-accent-opt ${currentAccent === 'us' ? 'active' : ''}" data-ql-accent="us">美</button>
+              <button type="button" class="agy-ql-accent-opt ${currentAccent === 'uk' ? 'active' : ''}" data-ql-accent="uk">英</button>
+            </span>
+          </div>
+        `;
         const fullNameHtml = data.full_name && data.full_name.toLowerCase() !== term.toLowerCase()
-          ? `<div class="agy-ql-fullname"><span class="agy-ql-fullname-tag">全称</span><span class="agy-ql-fullname-text">${escapeHtml(data.full_name)}</span></div>`
+          ? `<div class="agy-ql-fullname"><span class="agy-ql-fullname-tag">全称</span><span class="agy-ql-fullname-text">${escapeHtml(data.full_name)}</span><button type="button" class="agy-ql-speak-btn mini" data-ql-act="speak-fullname" title="朗读完整英文全称">${SPEAKER_SVG}</button></div>`
           : '';
         bodyHtml = `
           <div class="agy-ql-zh">${escapeHtml(data.term_zh)}</div>
+          ${phoneticRowHtml}
           ${fullNameHtml}
           ${data.parts ? `<div class="agy-ql-parts">${escapeHtml(data.parts)}</div>` : ''}
           ${data.context_note ? `<div class="agy-ql-note">${escapeHtml(data.context_note)}</div>` : ''}
@@ -1423,6 +1625,7 @@
         <div class="agy-ql-hdr">
           <div class="agy-ql-term-wrap">
             <span class="agy-ql-term" title="${escapeHtml(term)}">${escapeHtml(term)}</span>
+            <button type="button" class="agy-ql-speak-btn" data-ql-act="speak-header" title="朗读发音">${SPEAKER_SVG}</button>
             <span class="${badgeCls}">${escapeHtml(kindText)}</span>
             ${cached ? '<span style="color:#fbbf24;font-size:11px" title="本地词库缓存 (0ms)">⚡</span>' : ''}
           </div>
@@ -1443,11 +1646,40 @@
       `;
 
       bindDrag(pop, pop.querySelector('.agy-ql-hdr'));
-      pop.querySelector('[data-ql-act="close"]')?.addEventListener('click', () => closeTranslatePopover(true));
-      pop.querySelector('[data-ql-act="settings"]')?.addEventListener('click', () => renderSettingsView());
+      pop.querySelector('[data-ql-act="close"]')?.addEventListener('click', () => {
+        stopPronunciation();
+        closeTranslatePopover(true);
+      });
+      pop.querySelector('[data-ql-act="settings"]')?.addEventListener('click', () => {
+        stopPronunciation();
+        renderSettingsView();
+      });
       pop.querySelector('[data-ql-act="pin"]')?.addEventListener('click', (e) => {
         transPinned = !transPinned;
         e.currentTarget.classList.toggle('active', transPinned);
+      });
+      pop.querySelector('[data-ql-act="speak-header"]')?.addEventListener('click', (e) => {
+        speakTerm(term, { accent: currentAccent, btnEl: e.currentTarget });
+      });
+      pop.querySelector('[data-ql-act="speak-term"]')?.addEventListener('click', (e) => {
+        speakTerm(term, { accent: currentAccent, btnEl: e.currentTarget });
+      });
+      pop.querySelector('[data-ql-act="speak-fullname"]')?.addEventListener('click', (e) => {
+        if (transState.result?.full_name) {
+          speakTerm(transState.result.full_name, { accent: currentAccent, btnEl: e.currentTarget, isFullName: true });
+        }
+      });
+      pop.querySelectorAll('[data-ql-accent]').forEach((accBtn) => {
+        accBtn.addEventListener('click', (e) => {
+          const nextAcc = e.currentTarget.getAttribute('data-ql-accent') === 'uk' ? 'uk' : 'us';
+          currentAccent = nextAcc;
+          try { localStorage.setItem(ACCENT_STORAGE_KEY, nextAcc); } catch (_) {}
+          pop.querySelectorAll('[data-ql-accent]').forEach((b) => {
+            b.classList.toggle('active', b.getAttribute('data-ql-accent') === nextAcc);
+          });
+          const pill = pop.querySelector('[data-ql-act="speak-term"]') || pop.querySelector('[data-ql-act="speak-header"]');
+          speakTerm(term, { accent: nextAcc, btnEl: pill });
+        });
       });
       pop.querySelector('[data-ql-act="copy"]')?.addEventListener('click', () => {
         if (!transState.result?.term_zh) return;
@@ -1455,7 +1687,10 @@
         showToast(`已复制译文：${transState.result.term_zh}`);
       });
       pop.querySelector('[data-ql-act="refresh"]')?.addEventListener('click', () => runTranslate(true));
-      pop.querySelector('[data-ql-act="explain"]')?.addEventListener('click', () => escalateToSideExplain());
+      pop.querySelector('[data-ql-act="explain"]')?.addEventListener('click', () => {
+        stopPronunciation();
+        escalateToSideExplain();
+      });
     }
 
     async function runTranslate(forceRefresh = false) {

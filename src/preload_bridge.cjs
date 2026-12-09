@@ -15,6 +15,7 @@ function initQuickLensPreload(electronMod) {
         getConfig: () => ipcRenderer.invoke('quick-lens:get-config'),
         saveConfig: (patch) => ipcRenderer.invoke('quick-lens:save-config', patch),
         translate: (payload) => ipcRenderer.invoke('quick-lens:translate', payload),
+        pronounce: (payload) => ipcRenderer.invoke('quick-lens:pronounce', payload),
         testProvider: (candidateCfg) => ipcRenderer.invoke('quick-lens:test-provider', candidateCfg),
         clearCache: () => ipcRenderer.invoke('quick-lens:clear-cache'),
       });

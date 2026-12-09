@@ -48,6 +48,10 @@ function registerQuickLensIpc(electronMod) {
     return providers.translateTerm(payload || {});
   });
 
+  ipcMain.handle('quick-lens:pronounce', async (_event, payload) => {
+    return providers.fetchPronunciation(payload || {});
+  });
+
   ipcMain.handle('quick-lens:test-provider', async (_event, candidateCfg) => {
     return providers.translateTerm(
       {

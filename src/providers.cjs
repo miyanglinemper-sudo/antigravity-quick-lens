@@ -102,6 +102,7 @@ const PROVIDER_PRESETS = {
 const SYSTEM_PROMPT =
   '你是资深程序员技术词典。将选中的英文技术词/缩写/代码变量/短语精准意译为地道中文，严禁生硬机翻。' +
   '只输出严格JSON：{"term_zh":"精准中文技术译名(简短)",' +
+  '"phonetic":"英文单词/术语/缩写的IPA音标(如 /haɪˈdreɪʃən/ 或 /ˌviː piː ˈɛs/)，复合变量可留空",' +
   '"full_name":"若为英文缩写或简写则给出完整英文全称(如 Virtual Private Server)，否则空字符串",' +
   '"kind":"代码变量|英文缩写|技术术语|英文短语",' +
   '"parts":"仅复合变量/下划线/驼峰时给出拆词如 a(义)·b(义)，否则空字符串",' +
@@ -250,6 +251,7 @@ function parseJsonResult(rawText, fallbackTerm, tokens) {
   const obj = JSON.parse(jsonMatch ? jsonMatch[0] : content);
   return {
     term_zh: typeof obj.term_zh === 'string' && obj.term_zh.trim() ? obj.term_zh.trim() : fallbackTerm,
+    phonetic: typeof obj.phonetic === 'string' ? obj.phonetic.trim() : '',
     full_name: typeof obj.full_name === 'string' ? obj.full_name.trim() : '',
     kind: typeof obj.kind === 'string' && obj.kind.trim() ? obj.kind.trim() : (tokens.length >= 2 ? '代码变量' : '技术术语'),
     parts: typeof obj.parts === 'string' ? obj.parts.trim() : '',
@@ -464,7 +466,7 @@ async function translateTerm(payload = {}, overrideTranslateCfg = null) {
   const cache = loadCache();
   if (!forceRefresh && !overrideTranslateCfg && cache.has(cacheKey)) {
     const hit = cache.get(cacheKey);
-    if (hit && Object.prototype.hasOwnProperty.call(hit, 'full_name')) {
+    if (hit && Object.prototype.hasOwnProperty.call(hit, 'full_name') && Object.prototype.hasOwnProperty.call(hit, 'phonetic')) {
       cache.delete(cacheKey);
       cache.set(cacheKey, hit);
       return { ok: true, cached: true, tokens, data: hit };
@@ -505,6 +507,7 @@ async function translateTerm(payload = {}, overrideTranslateCfg = null) {
       }
       const normalized = {
         term_zh: out.term_zh.trim(),
+        phonetic: typeof out.phonetic === 'string' ? out.phonetic.trim() : '',
         full_name: typeof out.full_name === 'string' ? out.full_name.trim() : '',
         kind: typeof out.kind === 'string' && out.kind.trim() ? out.kind.trim() : (tokens.length >= 2 ? '代码变量' : '技术术语'),
         parts: typeof out.parts === 'string' ? out.parts.trim() : '',
@@ -558,6 +561,70 @@ async function translateTerm(payload = {}, overrideTranslateCfg = null) {
   }
 }
 
+// --- Pronunciation Audio Proxy (US / UK Dictionary Audio + 200-entry LRU Memory Cache) ---
+const audioCache = new Map();
+const AUDIO_CACHE_MAX = 200;
+
+async function fetchPronunciation(payload = {}) {
+  const rawText = typeof payload.text === 'string' ? payload.text.trim() : '';
+  if (!rawText) return { ok: false, error: 'Missing text to pronounce' };
+  const text = rawText.slice(0, 120);
+  const accent = payload.accent === 'uk' ? 'uk' : 'us';
+  const typeCode = accent === 'uk' ? 1 : 2;
+  const audioKey = `${accent}:${text.toLowerCase()}`;
+
+  if (audioCache.has(audioKey)) {
+    const hitUrl = audioCache.get(audioKey);
+    audioCache.delete(audioKey);
+    audioCache.set(audioKey, hitUrl);
+    return { ok: true, cached: true, dataUrl: hitUrl };
+  }
+
+  const audioUrl = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(text)}&type=${typeCode}`;
+  const res = await new Promise((resolve) => {
+    const req = https.get(
+      audioUrl,
+      {
+        agent: keepAliveHttpsAgent,
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      },
+      (resp) => {
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          resp.resume();
+          resolve({ ok: false, error: `HTTP ${resp.statusCode}` });
+          return;
+        }
+        const chunks = [];
+        let total = 0;
+        resp.on('data', (chunk) => {
+          total += chunk.length;
+          if (total <= 512 * 1024) chunks.push(chunk);
+        });
+        resp.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          const ct = String(resp.headers['content-type'] || 'audio/mpeg').split(';')[0].trim();
+          if (buf.length < 200 || !ct.startsWith('audio/')) {
+            resolve({ ok: false, error: 'Invalid audio payload' });
+            return;
+          }
+          resolve({ ok: true, dataUrl: `data:${ct};base64,${buf.toString('base64')}` });
+        });
+      }
+    );
+    req.on('error', (err) => resolve({ ok: false, error: err.message }));
+    req.setTimeout(5000, () => req.destroy(new Error('Pronounce timeout')));
+  });
+
+  if (!res.ok) return res;
+  audioCache.set(audioKey, res.dataUrl);
+  while (audioCache.size > AUDIO_CACHE_MAX) {
+    const oldest = audioCache.keys().next().value;
+    if (oldest === undefined) break;
+    audioCache.delete(oldest);
+  }
+  return { ok: true, cached: false, dataUrl: res.dataUrl };
+}
+
 module.exports = {
   PROVIDER_PRESETS,
   SYSTEM_PROMPT,
@@ -569,5 +636,6 @@ module.exports = {
   extractProviderContent,
   parseJsonResult,
   translateTerm,
+  fetchPronunciation,
   clearCache,
 };
